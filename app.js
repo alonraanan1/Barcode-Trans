@@ -14,7 +14,11 @@ const fmtTime = s => { if (!isFinite(s)) return '–'; s = Math.max(0, Math.roun
 
 function netLabel() { $('net').textContent = navigator.onLine ? 'מחובר לרשת (לא חובה)' : 'עובד בלי רשת'; }
 addEventListener('online', netLabel); addEventListener('offline', netLabel); netLabel();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+  // a new version took over: reload once so the page and its workers match
+  navigator.serviceWorker.addEventListener('controllerchange', () => { try { if (!running && !sessionStorage.getItem('swr')) { sessionStorage.setItem('swr', '1'); location.reload(); } } catch (e) { } });
+}
 
 for (let i = 0; i < NSCAN; i++) {
   const w = new Worker('scan-worker.js'); const s = { w, ready: false, busy: false }; scanners.push(s);
@@ -25,7 +29,7 @@ for (let i = 0; i < NSCAN; i++) {
     else if (m.type === 'scan') {
       s.busy = false;
       colourHint = m.colour; lastCounts = m.counts || lastCounts;
-      if (m.packets.length) { hits.push([performance.now(), m.packets.length]); hitFlash = performance.now(); assembler.postMessage({ type: 'packets', packets: m.packets }, m.packets); }
+      if (m.packets.length) { hitFlash = performance.now(); assembler.postMessage({ type: 'packets', packets: m.packets }, m.packets); }
     }
   };
 }
@@ -74,15 +78,17 @@ function loop() {
 }
 
 function show(p) {
-  if (!p) { $('fill').style.width = '0'; $('pct').textContent = '0%'; $('rate').textContent = '0'; $('eta').textContent = '–'; $('hint').textContent = ''; return; }
-  const now = performance.now(); hits = hits.filter(h => now - h[0] < 3000);
-  const rate = hits.reduce((a, h) => a + h[1], 0) / 3;
+  if (!p) { hits = []; $('fill').style.width = '0'; $('pct').textContent = '0%'; $('rate').textContent = '0'; $('eta').textContent = '–'; $('hint').textContent = ''; return; }
+  // speed = new data per second over the last 3 seconds (repeats of the same barcode don't count)
+  const now = performance.now(); hits.push([now, p.useful]); hits = hits.filter(h => now - h[0] < 3000);
+  const span = (now - hits[0][0]) / 1000, newPk = p.useful - hits[0][1], rate = span > 0.5 ? newPk / span : 0;
+  const B = p.dataLen / Math.max(1, p.K);
   const frac = p.known / p.K;
   $('fill').style.width = (frac * 100).toFixed(1) + '%';
   $('pct').textContent = Math.floor(frac * 100) + '%';
-  $('rate').textContent = rate.toFixed(0);
-  const newShare = p.received ? p.useful / p.received : 1, left = Math.max(0, p.K * 1.03 - p.useful);
-  $('eta').textContent = rate > 0.5 ? fmtTime(left / (rate * Math.max(0.2, newShare))) : '–';
+  $('rate').textContent = (rate * B / 1024).toFixed(0);
+  const left = Math.max(0, p.K * 1.03 - p.useful);
+  $('eta').textContent = rate > 0.5 ? fmtTime(left / rate) : '–';
   $('msg').textContent = `נקלטו ${p.known.toLocaleString()} מתוך ${p.K.toLocaleString()} חלקים · ${fmtSize(p.dataLen)}` + (p.colour ? ' · מצב צבע' : '');
   $('hint').textContent = rate > 0 ? '' : 'מכוונים את המסגרת אל כל הברקודים';
 }
@@ -90,15 +96,15 @@ function show(p) {
 function finished(m) {
   if (done) return; done = true;
   running = false; if (streamObj) streamObj.getTracks().forEach(t => t.stop());
-  result = m.files.map(f => { const ext = (f.name.split('.').pop() || '').toLowerCase(); return new File([f.bytes], f.name, { type: MIME[ext] || 'application/octet-stream' }); });
+  result = m.files.map(f => { const ext = (f.name.split('.').pop() || '').toLowerCase(); const file = new File([f.bytes], f.name, { type: MIME[ext] || 'application/octet-stream' }); file.fingerprint = f.fingerprint; return file; });
   let total = 0; for (const f of result) total += f.size;
   $('dname').textContent = result.length === 1 ? result[0].name : `${result.length} קבצים`;
-  $('dinfo').textContent = `${fmtSize(total)} · בדיקת שלמות עברה · ${fmtTime(m.seconds)} דקות`;
+  $('dinfo').textContent = `${fmtSize(total)} · כל קובץ זהה בדיוק למה שנשלח (SHA-256) · ${fmtTime(m.seconds)} דקות`;
   $('flist').innerHTML = '';
   for (const f of result) {
     const row = document.createElement('div'); row.className = 'fi';
     const nm = document.createElement('bdi'); nm.dir = 'auto'; nm.textContent = f.name;
-    const sz = document.createElement('small'); sz.textContent = fmtSize(f.size);
+    const sz = document.createElement('small'); sz.textContent = `${fmtSize(f.size)} · טביעה ${f.fingerprint} ✓`; sz.dir = 'rtl';
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.textContent = 'פתיחה';
     row.append(nm, sz, a); $('flist').append(row);
   }

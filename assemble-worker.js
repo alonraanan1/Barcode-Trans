@@ -18,7 +18,7 @@ async function finish() {
   postMessage({ type: 'progress', known: dec.K, K: dec.K, useful: dec.useful, received: dec.received, dataLen: dec.dataLen });
   try {
     const out = await Fountain.finish(dec.result());
-    const files = out.map(f => ({ name: f.name, bytes: f.bytes.buffer.slice(f.bytes.byteOffset, f.bytes.byteOffset + f.bytes.byteLength) }));
+    const files = out.map(f => ({ name: f.name, fingerprint: f.fingerprint, bytes: f.bytes.buffer.slice(f.bytes.byteOffset, f.bytes.byteOffset + f.bytes.byteLength) }));
     postMessage({ type: 'files', files, seconds: (Date.now() - started) / 1000 }, files.map(f => f.bytes));
   } catch (err) {
     postMessage({ type: 'error', text: 'הקובץ הגיע פגום (' + err.message + '). מאפס ומתחיל שוב.' });
