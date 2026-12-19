@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="מקלט">
+<meta name="theme-color" content="#0a1f24">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>מקלט ברקודים</title>
+<style>
+:root{--bg:#0a1f24;--ink:#eef6f6;--mute:#9fb6b9;--acc:#3fd0c0;--panel:#12313a;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"SF Pro Text","Segoe UI",Arial,sans-serif;-webkit-user-select:none;user-select:none}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{padding:12px 16px 6px;display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:22px;margin:0}
+#net{font-size:13px;color:var(--mute)}
+#cam{position:relative;flex:1;min-height:240px;margin:6px 12px;border-radius:18px;overflow:hidden;background:#000}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;inset:12%;border:3px solid rgba(255,255,255,.55);border-radius:14px;pointer-events:none;transition:border-color .15s}
+#frame.hit{border-color:var(--acc)}
+#hint{position:absolute;inset:auto 0 14px;text-align:center;font-size:15px;text-shadow:0 1px 3px #000}
+#startbox{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+#startbox p{color:var(--mute);margin:0;max-width:300px}
+.btn{font:600 18px/1 inherit;border:0;border-radius:14px;padding:16px 26px;min-height:52px;background:var(--acc);color:#05252a;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid #3c5d63}
+#panel{background:var(--panel);margin:6px 12px 12px;border-radius:18px;padding:14px 16px}
+#bar{height:14px;border-radius:7px;background:#0a2329;overflow:hidden}
+#fill{height:100%;width:0;background:var(--acc);transition:width .2s}
+#nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px;text-align:center}
+#nums b{display:block;font-size:20px;font-variant-numeric:tabular-nums;direction:ltr}
+#nums span{font-size:12px;color:var(--mute)}
+#msg{margin-top:8px;font-size:14px;color:var(--mute);min-height:21px}
+#done{display:none;position:fixed;inset:0;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#done.on{display:flex}
+#done .ok{width:84px;height:84px;border-radius:50%;background:var(--acc);color:#05252a;font-size:48px;line-height:84px}
+#done h2{margin:0;font-size:22px;word-break:break-word}
+#done p{margin:0;color:var(--mute)}
+#done .btns{display:flex;flex-direction:column;gap:10px;width:min(320px,100%)}
+#done a.btn{text-decoration:none;text-align:center}
+.opts{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.opts button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:1px solid #2e4f56;border-radius:8px;padding:6px 10px;min-height:34px}
+.opts button[aria-pressed=true]{color:var(--ink);border-color:var(--acc)}
+</style>
+</head>
+<body>
+<header><h1>מקלט ברקודים</h1><span id="net"></span></header>
+<div id="cam">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="frame"></div>
+  <div id="hint"></div>
+  <div id="startbox">
+    <p>פתחו את המשדר במחשב, לחצו כאן, וכוונו את המצלמה כך שכל הברקודים בתמונה. במצבים המהירים כדאי להחזיק את הטלפון לרוחב ולהניח אותו על משהו יציב.</p>
+    <button class="btn" id="start">התחל קליטה</button>
+    <p id="err" style="color:#ff9b8a"></p>
+  </div>
+</div>
+<div id="panel">
+  <div id="bar"><div id="fill"></div></div>
+  <div id="nums">
+    <div><b id="pct">0%</b><span>הושלם</span></div>
+    <div><b id="rate">0</b><span>ברקודים בשנייה</span></div>
+    <div><b id="eta">–</b><span>זמן שנשאר</span></div>
+  </div>
+  <div id="msg">מחכה לברקוד…</div>
+  <div class="opts"><button id="res" aria-pressed="true">רזולוציה גבוהה</button><button id="reset">לאפס</button></div>
+</div>
+<div id="done">
+  <div class="ok">✓</div>
+  <h2 id="dname"></h2>
+  <p id="dinfo"></p>
+  <div class="btns">
+    <button class="btn" id="share">שמירה או שיתוף</button>
+    <a class="btn ghost" id="open">פתיחה</a>
+    <button class="btn ghost" id="again">קליטת קובץ נוסף</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
