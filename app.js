@@ -5,7 +5,7 @@ const video = $('video'), cv = document.createElement('canvas'), g = cv.getConte
 const NSCAN = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 1));
 const assembler = new Worker('assemble-worker.js');
 const scanners = [];
-let hiRes = true, streamObj = null, result = null, running = false, colourHint = false, hitFlash = 0, done = false;
+let hiRes = true, streamObj = null, result = [], running = false, colourHint = false, hitFlash = 0, done = false, lastCounts = [0, 0, 0], diagAt = 0;
 let hits = [];
 
 const MIME = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ppt: 'application/vnd.ms-powerpoint', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', key: 'application/x-iwork-keynote-sffkey', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', txt: 'text/plain', zip: 'application/zip', mp4: 'video/mp4' };
@@ -24,7 +24,7 @@ for (let i = 0; i < NSCAN; i++) {
     else if (m.type === 'error') $('msg').textContent = m.text;
     else if (m.type === 'scan') {
       s.busy = false;
-      colourHint = m.colour;
+      colourHint = m.colour; lastCounts = m.counts || lastCounts;
       if (m.packets.length) { hits.push([performance.now(), m.packets.length]); hitFlash = performance.now(); assembler.postMessage({ type: 'packets', packets: m.packets }, m.packets); }
     }
   };
@@ -33,14 +33,14 @@ assembler.onmessage = e => {
   const m = e.data;
   if (m.type === 'progress') show(m);
   else if (m.type === 'solving') $('msg').textContent = 'מרכיב חלקים…';
-  else if (m.type === 'file') finished(m);
+  else if (m.type === 'files') finished(m);
   else if (m.type === 'error') $('msg').textContent = m.text;
 };
 
 $('start').onclick = startCamera;
 $('res').onclick = () => { hiRes = !hiRes; $('res').setAttribute('aria-pressed', hiRes); if (running) startCamera(); };
 $('reset').onclick = () => { assembler.postMessage({ type: 'reset' }); show(null); $('msg').textContent = 'אופס. מחכה לברקוד…'; };
-$('again').onclick = () => { $('done').classList.remove('on'); assembler.postMessage({ type: 'reset' }); result = null; done = false; show(null); $('msg').textContent = 'מחכה לברקוד…'; startCamera(); };
+$('again').onclick = () => { $('done').classList.remove('on'); assembler.postMessage({ type: 'reset' }); result = []; done = false; show(null); $('msg').textContent = 'מחכה לברקוד…'; startCamera(); };
 
 async function startCamera() {
   $('err').textContent = '';
@@ -66,6 +66,10 @@ function loop() {
     free.w.postMessage({ w, h, buf: img.data.buffer, colour: colourHint }, [img.data.buffer]);
   }
   $('frame').classList.toggle('hit', performance.now() - hitFlash < 150);
+  if (performance.now() - diagAt > 500 && video.videoWidth) {
+    diagAt = performance.now();
+    $('diag').textContent = `מצלמה ${video.videoWidth}×${video.videoHeight} · ${NSCAN} סורקים · בפריים האחרון: ` + (colourHint ? `אדום ${lastCounts[0]}, ירוק ${lastCounts[1]}, כחול ${lastCounts[2]}` : `${lastCounts[0]} ברקודים`);
+  }
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
 }
 
@@ -86,21 +90,27 @@ function show(p) {
 function finished(m) {
   if (done) return; done = true;
   running = false; if (streamObj) streamObj.getTracks().forEach(t => t.stop());
-  const ext = (m.name.split('.').pop() || '').toLowerCase();
-  const file = new File([m.bytes], m.name, { type: MIME[ext] || 'application/octet-stream' });
-  result = file;
-  $('dname').textContent = m.name;
-  $('dinfo').textContent = `${fmtSize(m.bytes.byteLength)} · בדיקת שלמות עברה · ${fmtTime(m.seconds)} דקות`;
-  const url = URL.createObjectURL(file);
-  $('open').href = url; $('open').download = m.name;
+  result = m.files.map(f => { const ext = (f.name.split('.').pop() || '').toLowerCase(); return new File([f.bytes], f.name, { type: MIME[ext] || 'application/octet-stream' }); });
+  let total = 0; for (const f of result) total += f.size;
+  $('dname').textContent = result.length === 1 ? result[0].name : `${result.length} קבצים`;
+  $('dinfo').textContent = `${fmtSize(total)} · בדיקת שלמות עברה · ${fmtTime(m.seconds)} דקות`;
+  $('flist').innerHTML = '';
+  for (const f of result) {
+    const row = document.createElement('div'); row.className = 'fi';
+    const nm = document.createElement('bdi'); nm.dir = 'auto'; nm.textContent = f.name;
+    const sz = document.createElement('small'); sz.textContent = fmtSize(f.size);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.textContent = 'פתיחה';
+    row.append(nm, sz, a); $('flist').append(row);
+  }
+  $('share').textContent = result.length === 1 ? 'שמירה או שיתוף' : 'שמירה או שיתוף של כל הקבצים';
   $('done').classList.add('on');
   if (navigator.vibrate) navigator.vibrate(200);
 }
 $('share').onclick = async () => {
-  if (!result) return;
+  if (!result.length) return;
   try {
-    if (navigator.canShare && navigator.canShare({ files: [result] })) await navigator.share({ files: [result], title: result.name });
-    else $('open').click();
-  } catch (e) { if (e.name !== 'AbortError') $('open').click(); }
+    if (navigator.canShare && navigator.canShare({ files: result })) await navigator.share({ files: result });
+    else $('flist').querySelector('a').click();
+  } catch (e) { if (e.name !== 'AbortError') $('flist').querySelector('a').click(); }
 };
 }

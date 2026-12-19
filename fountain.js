@@ -10,7 +10,7 @@
    and solves the rest with Gaussian elimination over GF(2), so any ~K+few distinct packets suffice. */
 (function (root) {
   'use strict';
-  const M0 = 0x51, M1 = 0x46, VER = 3, HDR = 20, MAXDEG = 300, CHUNK = 1024;
+  const M0 = 0x51, M1 = 0x46, VER = 4, HDR = 20, MAXDEG = 300, CHUNK = 1024;
 
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
@@ -185,39 +185,51 @@
     return out;
   };
 
-  /* ---------------- file container ----------------
-     'BQF1' | flags (bit0 = deflate-raw) | nameLen u16 | name utf8 | size u32 | crc32 u32 | body */
-  function pack(name, original, body, compressed) {
-    const nm = new TextEncoder().encode(name).slice(0, 400);
-    const out = new Uint8Array(15 + nm.length + body.length), dv = new DataView(out.buffer);
-    out.set([66, 81, 70, 49]); out[4] = compressed ? 1 : 0; dv.setUint16(5, nm.length); out.set(nm, 7);
-    const o = 7 + nm.length; dv.setUint32(o, original.length); dv.setUint32(o + 4, crc32(original)); out.set(body, o + 8);
-    return out;
+  /* ---------------- container (one or more files) ----------------
+     'BQF2' | flags (bit0 = body deflate-raw) | count u16 | per file: nameLen u16, name utf8, size u32, crc32 u32 | body
+     body = all files back to back */
+  function pack(files, body, compressed) {
+    const names = files.map(f => new TextEncoder().encode(f.name).slice(0, 400));
+    let head = 7; for (const nm of names) head += 2 + nm.length + 8;
+    const out = new Uint8Array(head + body.length), dv = new DataView(out.buffer);
+    out.set([66, 81, 70, 50]); out[4] = compressed ? 1 : 0; dv.setUint16(5, files.length);
+    let o = 7;
+    files.forEach((f, i) => { const nm = names[i]; dv.setUint16(o, nm.length); out.set(nm, o + 2); o += 2 + nm.length; dv.setUint32(o, f.bytes.length); dv.setUint32(o + 4, crc32(f.bytes)); o += 8; });
+    out.set(body, o); return out;
   }
   function unpack(u8) {
-    if (u8[0] !== 66 || u8[1] !== 81 || u8[2] !== 70 || u8[3] !== 49) throw new Error('bad container');
-    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), nl = dv.getUint16(5), o = 7 + nl;
-    return { compressed: !!(u8[4] & 1), name: new TextDecoder().decode(u8.subarray(7, o)), size: dv.getUint32(o), crc: dv.getUint32(o + 4), body: u8.subarray(o + 8) };
+    if (u8[0] !== 66 || u8[1] !== 81 || u8[2] !== 70 || u8[3] !== 50) throw new Error('bad container');
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), n = dv.getUint16(5), files = [];
+    let o = 7;
+    for (let i = 0; i < n; i++) { const nl = dv.getUint16(o); const name = new TextDecoder().decode(u8.subarray(o + 2, o + 2 + nl)); o += 2 + nl; files.push({ name, size: dv.getUint32(o), crc: dv.getUint32(o + 4) }); o += 8; }
+    return { compressed: !!(u8[4] & 1), files, body: u8.subarray(o) };
   }
   async function deflate(u8) { const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw')); return new Uint8Array(await new Response(s).arrayBuffer()); }
   async function inflate(u8) { const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw')); return new Uint8Array(await new Response(s).arrayBuffer()); }
 
-  /* build the byte stream to send for a file: compress if it saves at least 3% */
-  async function prepare(name, bytes) {
-    let body = bytes, comp = false;
-    if (typeof CompressionStream !== 'undefined' && bytes.length > 0) {
-      try { const z = await deflate(bytes); if (z.length < bytes.length * 0.97) { body = z; comp = true; } } catch (e) { }
+  /* files: [{name, bytes}] (or name, bytes for one file). Compresses the body if that saves at least 3%. */
+  async function prepare(files, maybeBytes) {
+    if (typeof files === 'string') files = [{ name: files, bytes: maybeBytes }];
+    let total = 0; for (const f of files) total += f.bytes.length;
+    const raw = new Uint8Array(total); let o = 0; for (const f of files) { raw.set(f.bytes, o); o += f.bytes.length; }
+    let body = raw, comp = false;
+    if (typeof CompressionStream !== 'undefined' && total > 0) {
+      try { const z = await deflate(raw); if (z.length < total * 0.97) { body = z; comp = true; } } catch (e) { }
     }
-    return pack(name, bytes, body, comp);
+    return pack(files, body, comp);
   }
-  /* turn a finished stream back into {name, bytes}; throws if the check fails */
+  /* finished stream -> [{name, bytes}]; throws if any check fails */
   async function finish(stream) {
-    const c = unpack(stream);
-    const bytes = c.compressed ? await inflate(c.body) : c.body.slice();
-    if (bytes.length !== c.size || crc32(bytes) !== c.crc) throw new Error('checksum mismatch');
-    return { name: c.name, bytes };
+    const c = unpack(stream), raw = c.compressed ? await inflate(c.body) : c.body;
+    const out = []; let o = 0;
+    for (const f of c.files) {
+      const bytes = raw.slice(o, o + f.size); o += f.size;
+      if (bytes.length !== f.size || crc32(bytes) !== f.crc) throw new Error('checksum mismatch in ' + f.name);
+      out.push({ name: f.name, bytes });
+    }
+    return out;
   }
 
-  const api = { HDR, CHUNK, crc32, neighbors, Encoder, Decoder, FileEncoder, FileDecoder, parseHeader, pack, unpack, prepare, finish };
+  const api = { HDR, CHUNK, crc32, neighbors, Encoder, Decoder, FileEncoder, FileDecoder, parseHeader, pack, unpack, prepare, finish, deflate, inflate };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Fountain = api;
 })(typeof self !== 'undefined' ? self : this);

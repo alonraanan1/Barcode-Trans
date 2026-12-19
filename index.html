@@ -41,7 +41,12 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #done h2{margin:0;font-size:22px;word-break:break-word}
 #done p{margin:0;color:var(--mute)}
 #done .btns{display:flex;flex-direction:column;gap:10px;width:min(320px,100%)}
-#done a.btn{text-decoration:none;text-align:center}
+#flist{width:min(360px,100%);display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto}
+.fi{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:12px;padding:10px 12px;text-align:start}
+.fi bdi{flex:1;overflow-wrap:anywhere}
+.fi small{color:var(--mute);white-space:nowrap}
+.fi a{color:var(--acc);font-weight:600;text-decoration:none;padding:6px}
+#diag{font-size:12px;color:var(--mute);margin-top:4px;direction:rtl}
 .opts{display:flex;gap:8px;justify-content:center;margin-top:10px}
 .opts button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:1px solid #2e4f56;border-radius:8px;padding:6px 10px;min-height:34px}
 .opts button[aria-pressed=true]{color:var(--ink);border-color:var(--acc)}
@@ -67,16 +72,17 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     <div><b id="eta">–</b><span>זמן שנשאר</span></div>
   </div>
   <div id="msg">מחכה לברקוד…</div>
+  <div id="diag"></div>
   <div class="opts"><button id="res" aria-pressed="true">רזולוציה גבוהה</button><button id="reset">לאפס</button></div>
 </div>
 <div id="done">
   <div class="ok">✓</div>
   <h2 id="dname"></h2>
   <p id="dinfo"></p>
+  <div id="flist"></div>
   <div class="btns">
     <button class="btn" id="share">שמירה או שיתוף</button>
-    <a class="btn ghost" id="open">פתיחה</a>
-    <button class="btn ghost" id="again">קליטת קובץ נוסף</button>
+    <button class="btn ghost" id="again">קליטה נוספת</button>
   </div>
 </div>
 <script src="app.js"></script>

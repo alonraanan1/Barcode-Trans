@@ -7,10 +7,10 @@ ZXingWASM.prepareZXingModule({
   fireImmediately: true
 }).then(() => { scan = makeScanner(ZXingWASM); postMessage({ type: 'ready' }); }, e => postMessage({ type: 'error', text: 'טעינת קורא הברקודים נכשלה: ' + e }));
 onmessage = async e => {
-  const m = e.data; let packets = [], colour = false;
+  const m = e.data; let packets = [], colour = false, counts = [0, 0, 0];
   try {
     const r = await scan({ data: new Uint8ClampedArray(m.buf), width: m.w, height: m.h }, m.colour);
-    colour = r.colour; packets = r.packets.map(p => p.slice().buffer);
+    colour = r.colour; counts = r.counts; packets = r.packets.map(p => p.slice().buffer);
   } catch (err) { postMessage({ type: 'error', text: 'שגיאה בסריקה: ' + err.message }); }
-  postMessage({ type: 'scan', packets, colour, buf: m.buf }, [m.buf, ...packets]);
+  postMessage({ type: 'scan', packets, colour, counts }, packets);
 };
